@@ -125,9 +125,11 @@ function ApplicantScreen({ form, files, updateForm, selectFile, onSubmit, upload
   return (
     <>
       <div className="page-heading">
-        <div><h1>Pengisian Data &amp; Unggah Dokumen</h1><p>Isi data sekali, lalu unggah dokumen pada slot yang sesuai</p></div>
+        <div><span className="heading-kicker">PORTAL PEMBERDAYAAN SOSIAL EKONOMI</span><h1>Pengisian Data &amp; Unggah Dokumen</h1><p>Lengkapi informasi permohonan dan dokumen pendukung dalam satu alur.</p></div>
+        <span className="page-status-pill"><i /> Draf permohonan</span>
       </div>
-      <div className="demo-warning"><b>Mode demonstrasi.</b> Gunakan data dan file simulasi saja. Jangan masukkan NIK atau dokumen pribadi asli.</div>
+      <div className="demo-warning"><span className="warning-icon">!</span><span><b>Mode demonstrasi.</b> Gunakan data dan file simulasi saja. Jangan masukkan NIK atau dokumen pribadi asli.</span></div>
+      <div className="flow-steps" aria-label="Tahapan pengajuan"><div className="current"><span>01</span><b>Data pemohon</b></div><i /><div><span>02</span><b>Dokumen pendukung</b></div><i /><div><span>03</span><b>Verifikasi staf</b></div></div>
       <form onSubmit={onSubmit}>
         <div className="applicant-grid">
           <section className="panel data-panel">
@@ -165,7 +167,7 @@ function StaffScreen({ form, files, submitted, uploadedCount, decision, onDecisi
   return (
     <>
       <div className="page-heading staff-heading">
-        <div><h1>Hasil Verifikasi Batch</h1><p>Ringkasan pemeriksaan data dan semua slot dokumen</p></div>
+        <div><span className="heading-kicker">RUANG KERJA PETUGAS</span><h1>Hasil Verifikasi Batch</h1><p>Ringkasan pemeriksaan data dan semua slot dokumen</p></div>
         <span className="prototype-badge">PROTOTYPE</span>
       </div>
       <div className="staff-grid">
