@@ -1,0 +1,28 @@
+﻿# Local secrets and environment files
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies and build output
+node_modules/
+vendor/
+dist/
+public/build/
+
+# Local databases, caches, and runtime output
+*.sqlite
+*.sqlite3
+__pycache__/
+.pytest_cache/
+.phpunit.cache/
+backend/laravel/storage/framework/cache/data/*
+backend/laravel/storage/framework/sessions/*
+backend/laravel/storage/framework/views/*
+backend/laravel/storage/logs/*
+
+# Generated ML data and model artifacts
+ml-document-data/
+ml-document-output/
