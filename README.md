@@ -1,24 +1,23 @@
-# PPSE — Prototipe Pencatatan Asesmen
+# PPSE Prototype
 
-Prototipe lokal untuk pencatatan asesmen awal Program Pemberdayaan Sosial Ekonomi (PPSE). Ruang lingkupnya mencatat sumber program perlindungan sosial, arah pemberdayaan usaha/akses kerja/kelompok, dan kebutuhan Ability–Asset–Access (3A).
+Prototipe antarmuka dan pencatatan alur Pengajuan & Verifikasi PPSE.
 
-PPSE dijelaskan Kemensos sebagai pemberdayaan sosial ekonomi bagi KPM PKH, ATENSI, dan/atau Program Sembako melalui penguatan Ability, Asset, dan Access. Informasi resmi: https://kemensos.go.id/layanan-publik/ppse
+## Target stack
 
-## Status dan batas penggunaan
+- Frontend: React + Vite (JavaScript/JSX).
+- Backend: Laravel API (PHP).
+- Target database: Microsoft SQL Server.
+- ML helper eksperimen: Python + FastAPI, terpisah dari alur utama.
 
-- Ini prototipe independen, bukan aplikasi resmi Kemensos.
-- Tidak terhubung ke DTSEN, SIKS-NG, Cek Bansos, atau layanan pemerintah.
-- Tidak menentukan kelayakan, memverifikasi kepesertaan, membuktikan keaslian dokumen, atau menetapkan penerima.
-- API Laravel adalah staging tanpa autentikasi dan hanya untuk data sintetis/lokal.
-- Jangan masukkan NIK, dokumen identitas asli, atau data penerima manfaat nyata.
-- Hasil ML hanya indikasi jenis dokumen dan tidak digunakan aplikasi utama sebagai keputusan program.
+PPSE merupakan program pemberdayaan sosial ekonomi melalui penguatan Ability, Asset, dan Access. Rujukan program: https://kemensos.go.id/index.php/layanan-publik/ppse
 
-## Struktur proyek
+## Status integrasi saat ini
 
-- frontend — React + Vite; ringkasan, pencatatan asesmen, pemantauan staging.
-- backend/laravel — API staging untuk catatan PPSE tanpa NIK/dokumen.
-- ml-service — API OCR/pengenal slot dokumen untuk pengembangan.
-- generate_ml_document_synthetic.py dan ml_document_pipeline.py — sampel sintetis dan pelatihan klasifikasi slot dokumen.
+- React menampilkan demo lokal untuk layar Pemohon/Stakeholder dan Verifikasi/Staf. Form dan file saat ini hanya berada di memori browser; belum dikirim ke Laravel.
+- Laravel menyediakan API staging catatan PPSE dengan skema asesmen 3A. Koneksi API tersebut belum disambungkan ke layar React saat ini.
+- Laravel dikonfigurasi untuk target SQL Server. Database, kredensial, dan ekstensi PHP SQL Server harus disiapkan di mesin pengembangan sebelum migrasi.
+- FastAPI menyediakan eksperimen OCR dan klasifikasi slot dokumen. React belum memanggil layanan ML.
+- Ini prototipe independen, bukan aplikasi resmi Kemensos. Jangan gunakan data penerima manfaat atau dokumen identitas asli.
 
 ## Menjalankan frontend
 
@@ -26,27 +25,26 @@ PPSE dijelaskan Kemensos sebagai pemberdayaan sosial ekonomi bagi KPM PKH, ATENS
     npm install
     npm run dev
 
-Frontend memakai proxy Vite ke Laravel pada 127.0.0.1:8001 dan ML service pada 127.0.0.1:8010. Pencatatan dan pemantauan memerlukan Laravel staging.
+Buka http://127.0.0.1:5173.
 
-## Menjalankan Laravel staging
+## Menyiapkan backend Laravel dan SQL Server
 
-    cd "D:\KEMENSOS RI\backend\laravel"
-    composer install
-    Copy-Item .env.example .env
-    New-Item -ItemType File -Force database\database.sqlite
-    php artisan key:generate
-    php artisan migrate
-    php artisan serve --host=127.0.0.1 --port=8001
+1. Siapkan database SQL Server bernama `ppse` dan login aplikasi dengan izin yang sesuai.
+2. Pastikan PHP memiliki ekstensi `sqlsrv` dan `pdo_sqlsrv` serta Microsoft ODBC Driver for SQL Server.
+3. Dari folder Laravel:
 
-Database mulai kosong. Jangan seed data nyata.
+       cd "D:\KEMENSOS RI\backend\laravel"
+       composer install
+       Copy-Item .env.example .env
 
-## Menjalankan layanan ML (opsional)
+4. Sesuaikan `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, dan `DB_PASSWORD` di `.env`, kemudian jalankan:
 
-Petunjuk ada di ml-service/README.md. Layanan ini tidak membuat keputusan program.
+       php artisan key:generate
+       php artisan migrate
+       php artisan serve --host=127.0.0.1 --port=8001
 
-## Alur kerja
+API staging: `/api/health`, `/api/applications`, dan `/api/applications/{id}/status`.
 
-1. Catat konteks KPM dan program terkait.
-2. Catat kebutuhan Ability, Asset, dan Access.
-3. Pendamping melakukan verifikasi serta asesmen sesuai pedoman dan kewenangan.
-4. Rekomendasi dan tindak lanjut tetap dilakukan manusia melalui proses resmi.
+## Layanan ML opsional
+
+Lihat [README ML](README_ML.md) dan [petunjuk ml-service](ml-service/README.md). Layanan ini hanya memberi indikasi slot dokumen; bukan pemeriksaan keaslian atau keputusan PPSE.
