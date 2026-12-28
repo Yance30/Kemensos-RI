@@ -10,20 +10,11 @@ class Application extends Model
 
     protected $casts = [
         'payload' => 'array',
+        'years_enrolled' => 'integer',
     ];
 
-    public function documents()
+    public function statusHistory()
     {
-        return $this->hasMany(ApplicationDocument::class);
-    }
-
-    public function analysisResults()
-    {
-        return $this->hasMany(AnalysisResult::class);
-    }
-
-    public function staffDecisions()
-    {
-        return $this->hasMany(StaffDecision::class);
+        return $this->hasMany(ApplicationStatusHistory::class);
     }
 }

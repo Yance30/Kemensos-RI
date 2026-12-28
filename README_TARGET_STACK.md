@@ -1,49 +1,40 @@
-# React + Laravel + SQL Server + ML Target
+# Arsitektur prototipe PPSE
 
-## Status environment
+## Komponen
 
-- Windows 11 terdeteksi.
-- ODBC SQL Server tersedia.
-- SQL Server instance/servis aktif tidak terdeteksi.
-- sqlcmd tidak terdeteksi.
-- PHP SQLSRV/pdo_sqlsrv tidak terdeteksi.
-- React, Laravel staging, dan FastAPI ML dapat berjalan secara terpisah.
+    React + Vite
+      -> Laravel staging API (catatan asesmen PPSE)
+      -> SQLite lokal untuk pengembangan
 
-## Arsitektur
+    FastAPI OCR helper (opsional)
+      -> kandidat jenis dokumen dari sampel sintetis
 
-```text
-React
-  -> Laravel API (auth, batch job, data, SQL Server)
-  -> Python ML/OCR service
-  -> SQL Server production
-```
+Frontend mengirim catatan ke API Laravel lokal melalui proxy Vite /laravel-api. Layanan ML tersedia melalui /ml-api untuk eksperimen; aplikasi utama belum mengirim dokumen ke ML.
 
-## ML service
+## Batas prototipe
 
-```powershell
-cd "d:\KEMENSOS RI\ml-service"
-py -m uvicorn main:app --host 127.0.0.1 --port 8010
-```
+- Tidak ada koneksi ke DTSEN, SIKS-NG, atau layanan Kemensos.
+- Tidak ada autentikasi, otorisasi petugas, enkripsi data, atau pengelolaan dokumen.
+- Tidak boleh dipakai untuk data penerima manfaat nyata.
+- Status di database hanya status kerja prototipe, bukan keputusan/penetapan resmi.
+- Kelayakan dan rekomendasi PPSE tidak boleh ditentukan oleh model.
 
-Health:
+Sebelum pemakaian operasional diperlukan desain keamanan dan privasi, autentikasi dan otorisasi berbasis peran, audit trail, kebijakan retensi, uji aksesibilitas, integrasi resmi yang disetujui, dan pemutakhiran kriteria sesuai pedoman berlaku.
 
-```text
-http://127.0.0.1:8010/health
-```
+## Menjalankan API staging
 
-React proxy: `/ml-api`.
+    cd "D:\KEMENSOS RI\backend\laravel"
+    composer install
+    Copy-Item .env.example .env
+    New-Item -ItemType File -Force database\database.sqlite
+    php artisan key:generate
+    php artisan migrate
+    php artisan serve --host=127.0.0.1 --port=8001
 
-## SQL Server
+## Menjalankan layanan ML (opsional)
 
-Laravel belum dapat menjalankan koneksi produksi sampai:
+    cd "D:\KEMENSOS RI\ml-service"
+    py -m pip install -r requirements.txt
+    py -m uvicorn main:app --host 127.0.0.1 --port 8010
 
-1. SQL Server instance tersedia dan dapat diakses.
-2. Database, login, dan permission disiapkan.
-3. Microsoft ODBC driver dan PHP SQLSRV/pdo_sqlsrv terpasang.
-4. `.env` Laravel mengarah ke instance tersebut.
-
-Credential tidak boleh disimpan atau dikirim ke chat.
-
-## Status model
-
-Baseline saat ini dilatih dari data sintetis. Hasil sintetik tidak boleh dianggap performa PPSE nyata. Dataset real berlabel, field template, evaluasi holdout, dan review ganda masih diperlukan sebelum produksi.
+Tesseract OCR harus dipasang terpisah dan mendukung bahasa Indonesia (ind) serta Inggris (eng). Konfigurasi jalur melalui TESSERACT_CMD dan bahasa melalui OCR_LANG.

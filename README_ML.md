@@ -1,46 +1,34 @@
-# Pipeline ML PPSE - Tahap Awal
+# Bantuan ML untuk jenis dokumen PPSE
 
-Pipeline ini belum boleh dianggap model kelayakan produksi.
+Pipeline ini hanya membantu mengelompokkan jenis dokumen pada data pengembangan. Pipeline tidak menilai kelayakan, memeriksa kepesertaan, memutuskan pemberian bantuan, atau membuktikan keaslian dokumen.
 
-## Struktur data
+## Label pengembangan
 
-Letakkan dokumen berlabel di:
+- identitas_kpm
+- kartu_keluarga
+- rencana_usaha
+- bukti_usaha
+- rencana_akses_kerja
+- dokumen_pendukung
 
-- `ml-data/documents/`
-- `ml-data/labels.csv`
+Dataset dari generate_ml_document_synthetic.py sepenuhnya sintetis. Kinerja pada sampel sintetis bukan ukuran akurasi dokumen nyata. Jangan masukkan dokumen pribadi/asli ke pipeline ini.
 
-Kolom `labels.csv`:
+## Menyiapkan contoh sintetis
 
-```csv
-document,label
-contoh.pdf,layak
-```
+    cd "D:\KEMENSOS RI"
+    py generate_ml_document_synthetic.py
 
-Label yang didukung:
+## Melatih klasifikasi slot
 
-- `layak`
-- `tidak_layak`
-- `perlu_klarifikasi`
+Pastikan Tesseract OCR terpasang bersama bahasa Indonesia dan Inggris. Bila lokasinya tidak terdeteksi otomatis, atur environment variable TESSERACT_CMD.
 
-`labels.csv` awal berisi dataset sintetis untuk pengujian pipeline. Dokumen nyata hanya boleh ditambahkan setelah dianonimkan/berizin dan diperiksa ground truth.
+    py -m pip install -r ml-service\requirements.txt
+    py ml_document_pipeline.py --labels ml-document-data\labels.csv --documents ml-document-data\documents --seed 42
 
-## Jalankan
+Model dan laporan ditulis ke ml-document-output, yang dikecualikan Git karena merupakan artefak hasil generate.
 
-```powershell
-cd "d:\KEMENSOS RI"
-py ml_pipeline.py --labels ml-data\labels.csv --documents ml-data\documents --seed 42
-```
+## Menjalankan satu prediksi sintetis
 
-Pipeline akan:
+    py predict_document_slot.py ml-document-data\documents\identitas_kpm_01.png
 
-1. OCR dokumen menggunakan Tesseract atau PyMuPDF.
-2. Membuat fitur TF-IDF dari teks OCR.
-3. Membagi data secara acak reproducible.
-4. Melatih Logistic Regression.
-5. Menyimpan model dan laporan ke `ml-output/`.
-
-Catatan: pengaturan split acak tidak boleh dipakai sebagai evaluasi produksi sampai data riil cukup dan kebocoran/duplikasi kasus diperiksa.
-
-## Status dataset saat ini
-
-Folder `ml-data/` saat ini berisi dataset sintetis kecil untuk membuktikan bahwa pipeline berjalan. Hasil 100% pada dataset sintetis tidak berarti model siap untuk PPSE; model produksi memerlukan dokumen nyata berizin, ground truth, jumlah sampel memadai, review ganda, dan evaluasi terpisah.
+Prediksi hanya memberi kandidat jenis dokumen. Teks OCR dan pola nomor identitas tidak ditampilkan. Hasil tetap harus diperiksa manusia.

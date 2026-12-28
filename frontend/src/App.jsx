@@ -1,349 +1,204 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
-const INITIAL_SLOTS = [
-  { code: 'SURAT_PERMOHONAN', label: 'Surat Permohonan', required: true, files: [] },
-  { code: 'KTP', label: 'KTP', required: true, files: [] },
-  { code: 'KK', label: 'Kartu Keluarga (KK)', required: true, files: [] },
-  { code: 'IZIN_USAHA', label: 'Izin Usaha', required: false, files: [] },
-  { code: 'DOKUMEN_USAHA', label: 'Dokumen Usaha', required: false, files: [] },
-  { code: 'PENDUKUNG', label: 'Dokumen Pendukung', required: false, files: [] },
+const PROGRAMS = [
+  { value: 'pkh', label: 'Program Keluarga Harapan (PKH)' },
+  { value: 'sembako', label: 'Program Sembako' },
+  { value: 'atensi', label: 'ATENSI' },
 ]
+const STATUSES = [
+  ['baru', 'Baru dicatat'], ['verifikasi_data', 'Verifikasi data'], ['asesmen_3a', 'Asesmen 3A'],
+  ['perlu_klarifikasi', 'Perlu klarifikasi'], ['direkomendasikan', 'Direkomendasikan'],
+  ['tidak_direkomendasikan', 'Tidak direkomendasikan'], ['intervensi_berjalan', 'Intervensi berjalan'],
+  ['pemantauan', 'Pemantauan'], ['graduasi_rujukan', 'Graduasi / rujukan'],
+]
+const AXES = [
+  ['Ability', 'Kemampuan', 'Pelatihan keterampilan hidup, keterampilan usaha, atau kesiapan bekerja.'],
+  ['Asset', 'Aset', 'Modal, alat usaha, bahan baku, atau sarana produktif.'],
+  ['Access', 'Akses', 'Pendampingan, pasar, pembiayaan, atau akses kerja.'],
+]
+const EMPTY = {
+  applicant_name: '', province: '', regency: '', program_source: '', years_enrolled: '',
+  pathway: 'usaha', business_name: '', business_stage: '', ability: '', asset: '', access: '', staff_note: '',
+}
 
-function App() {
-  const [workspaceMode, setWorkspaceMode] = useState('stakeholder')
-  const [documentSlots, setDocumentSlots] = useState(INITIAL_SLOTS)
-  const [submitted, setSubmitted] = useState(false)
-  const [batchProcessing, setBatchProcessing] = useState(false)
-  const [batchResults, setBatchResults] = useState([])
-  const [batchFailures, setBatchFailures] = useState([])
-  const [batchError, setBatchError] = useState('')
-  const [formName, setFormName] = useState('')
-  const [formData, setFormData] = useState({ nik: '', kk: '', address: '', businessAddress: '', requestedTotal: '' })
-  const [authenticityChecks, setAuthenticityChecks] = useState({})
-  const [authenticityLoading, setAuthenticityLoading] = useState('')
+export default function App() {
+  const [page, setPage] = useState('ringkasan')
+  const [form, setForm] = useState(EMPTY)
+  const [cases, setCases] = useState([])
+  const [apiState, setApiState] = useState('checking')
+  const [saving, setSaving] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [updating, setUpdating] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
 
-  function updateSlotFiles(code, selectedFiles) {
-    setDocumentSlots((current) => current.map((slot) => (
-      slot.code === code ? { ...slot, files: Array.from(selectedFiles || []) } : slot
-    )))
+  async function loadCases() {
+    setRefreshing(true)
+    try {
+      const response = await fetch('/laravel-api/applications')
+      if (!response.ok) throw new Error('API PPSE tidak merespons.')
+      const body = await response.json()
+      setCases(Array.isArray(body.data) ? body.data : [])
+      setApiState('connected')
+      setError('')
+    } catch (e) {
+      setApiState('offline')
+      setError(e.message || 'API staging belum tersedia.')
+    } finally {
+      setRefreshing(false)
+    }
   }
 
-  async function submitStakeholder() {
-    setBatchError('')
-    setBatchFailures([])
-    setBatchProcessing(true)
-    setSubmitted(true)
+  useEffect(() => {
+    fetch('/laravel-api/health')
+      .then((response) => { if (!response.ok) throw new Error('offline'); return response.json() })
+      .then(() => setApiState('connected'))
+      .catch(() => setApiState('offline'))
+  }, [])
 
-    const results = []
-    const failures = []
-    for (const slot of documentSlots) {
-      for (const file of slot.files) {
-        const upload = new FormData()
-        upload.append('document', file)
-        upload.append('form_name', formName)
-        upload.append('document_type', slot.label)
-        upload.append('expected_slot', slot.code.toLowerCase())
-        try {
-        const response = await fetch('/ml-api/analyze/document-slot', { method: 'POST', body: upload })
-          if (!response.ok) {
-            const detail = await response.text()
-            failures.push({ slotCode: slot.code, slotLabel: slot.label, fileName: file.name, status: response.status, detail })
-            continue
-          }
-          results.push({ slotCode: slot.code, slotLabel: slot.label, fileName: file.name, ...(await response.json()) })
-        } catch (error) {
-          failures.push({ slotCode: slot.code, slotLabel: slot.label, fileName: file.name, status: 'NETWORK', detail: error.message })
-        }
+  useEffect(() => {
+    if (page === 'ringkasan' || page === 'pemantauan') loadCases()
+  }, [page])
+
+  const counts = useMemo(() => cases.reduce((result, item) => {
+    result[item.status] = (result[item.status] || 0) + 1
+    return result
+  }, {}), [cases])
+
+  function change(event) {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/laravel-api/applications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          applicant_name: form.applicant_name,
+          province: form.province,
+          regency: form.regency,
+          program_source: form.program_source,
+          years_enrolled: form.years_enrolled === '' ? null : Number(form.years_enrolled),
+          pathway: form.pathway,
+          payload: {
+            business: { name: form.business_name, stage: form.business_stage },
+            three_a: { ability: form.ability, asset: form.asset, access: form.access },
+            staff_note: form.staff_note,
+            prototype_notice: 'Asesmen awal; bukan keputusan kelayakan atau penetapan penerima.',
+          },
+        }),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        const firstError = body.errors ? Object.values(body.errors).flat()[0] : body.message
+        throw new Error(firstError || 'Catatan belum dapat disimpan.')
       }
+      setForm(EMPTY)
+      setNotice('Catatan asesmen tersimpan di database staging lokal. Ini bukan pengajuan resmi atau keputusan program.')
+      await loadCases()
+      setPage('pemantauan')
+    } catch (e) {
+      setError(e.message || 'Tidak dapat menyimpan catatan.')
+    } finally {
+      setSaving(false)
     }
-    setBatchResults(results)
-    setBatchError(failures.map((failure) => `${failure.fileName}: ${failure.status}`).join('; '))
-    setBatchFailures(failures)
-    setWorkspaceMode('verification')
-    setBatchProcessing(false)
   }
 
-  const uploadedCount = documentSlots.reduce((total, slot) => total + slot.files.length, 0)
-
-  function checkDocumentAuthenticity(result) {
-    const key = `${result.slotCode}-${result.fileName}`
-    setAuthenticityLoading(key)
-
-    let status = 'tidak_yakin'
-    let source = 'Model belum dapat menyimpulkan kesesuaian slot.'
-    if (result.slot_match === 'sesuai') {
-      status = 'sesuai_slot'
-      source = `Isi dokumen diprediksi sebagai ${result.predicted_slot} dan cocok dengan slot upload ${result.expected_slot}.`
-    } else if (result.slot_match === 'tidak_sesuai') {
-      status = 'tidak_sesuai_slot'
-      source = `Isi dokumen diprediksi sebagai ${result.predicted_slot}, bukan slot upload ${result.expected_slot}.`
-    } else if (result.slot_match === 'tidak_yakin') {
-      source = `Prediksi ${result.predicted_slot || 'tidak tersedia'} memiliki confidence rendah atau tidak cukup untuk ACC.`
-    } else if (result.slot_match === 'model_belum_tersedia') {
-      source = 'Model klasifikasi slot belum tersedia.'
+  async function updateStatus(item, status) {
+    setUpdating(item.id)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/laravel-api/applications/' + item.id + '/status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ status }),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.message || 'Status belum dapat diperbarui.')
+      setCases((current) => current.map((row) => row.id === item.id ? body.data : row))
+      setNotice('Status internal staging diperbarui. Keputusan resmi tetap mengikuti proses dan kewenangan yang berlaku.')
+    } catch (e) {
+      setError(e.message || 'Tidak dapat memperbarui status.')
+    } finally {
+      setUpdating(null)
     }
-
-    setAuthenticityChecks((current) => ({
-      ...current,
-      [key]: {
-        status,
-        source,
-        checkedAt: new Date().toLocaleString('id-ID'),
-      },
-    }))
-    setAuthenticityLoading('')
-  }
-
-  function documentAssessment(result) {
-    if (!result) return { label: 'Belum dianalisis', tone: 'pending' }
-    if (result.slot_match === 'sesuai') return { label: 'Jenis slot ML indikatif sesuai', tone: 'pass' }
-    if (result.slot_match === 'tidak_sesuai') return { label: 'Jenis isi dokumen tidak sesuai slot', tone: 'warning' }
-    if (result.slot_match === 'tidak_yakin') return { label: 'Jenis dokumen tidak yakin', tone: 'pending' }
-    if (result.slot_match === 'model_belum_tersedia') return { label: 'Model ML belum tersedia', tone: 'pending' }
-    if (result.ocr_status === 'Gagal' || result.ocr_status === 'Tidak ada teks terbaca') {
-      return { label: 'OCR perlu pemeriksaan', tone: 'warning' }
-    }
-    if (result.document_name_found === true) {
-      return { label: 'Nama & dokumen indikatif sesuai', tone: 'pass' }
-    }
-    if (result.document_name_found === false) {
-      return { label: 'Ada ketidaksesuaian nama', tone: 'warning' }
-    }
-    return { label: 'Tidak dapat dinilai otomatis', tone: 'pending' }
-  }
-
-  function resultFindings(result) {
-    const findings = []
-    if (result.predicted_slot) {
-      findings.push(`Model memprediksi jenis: ${result.predicted_slot}; confidence ${(result.confidence * 100 || 0).toFixed(1)}%.`)
-    }
-    if (result.slot_match === 'tidak_sesuai') {
-      findings.push(`Slot tujuan ${result.expected_slot} tidak sesuai prediksi ${result.predicted_slot}.`)
-    }
-    if (result.slot_match === 'tidak_yakin') {
-      findings.push('Confidence model belum cukup untuk menyimpulkan kesesuaian slot.')
-    }
-    if (result.ocr_status === 'Gagal' || result.ocr_status === 'Tidak ada teks terbaca') {
-      findings.push('Teks OCR tidak terbaca atau proses OCR gagal.')
-    }
-    if (result.document_name_found === false) {
-      findings.push(`Nama pada form "${formName}" tidak cocok dengan kandidat nama OCR "${result.extracted_name || 'tidak diekstrak'}".`)
-    }
-    if (result.document_name_found === true) {
-      findings.push(`Nama pada form memiliki kecocokan indikatif dengan kandidat OCR "${result.extracted_name}".`)
-    }
-    if (result.indicators?.some((item) => item.code === 'DOCUMENT_LOW_RESOLUTION')) {
-      findings.push('Kualitas/resolusi gambar perlu diperiksa.')
-    }
-    if (!findings.length) findings.push('Belum ada temuan otomatis yang cukup kuat; pemeriksaan staf tetap diperlukan.')
-    return findings
   }
 
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand"><div className="brand-mark">S</div><div><strong>SIKSMA WEB</strong><small>PPSE Prototype</small></div></div>
-        <div className="top-context">Pengajuan & Verifikasi PPSE</div>
+        <button className="brand" onClick={() => setPage('ringkasan')} aria-label="Ringkasan PPSE">
+          <span className="brand-mark">P</span><span><strong>PPSE</strong><small>Program Pemberdayaan Sosial Ekonomi</small></span>
+        </button>
+        <div className="topbar-meta"><span className={'connection ' + apiState}><i />{apiState === 'connected' ? 'Staging terhubung' : apiState === 'checking' ? 'Memeriksa layanan' : 'Staging offline'}</span><span className="prototype-pill">PROTOTIPE</span></div>
       </header>
 
-      <nav className="mode-switch">
-        <button className={workspaceMode === 'stakeholder' ? 'active' : ''} onClick={() => setWorkspaceMode('stakeholder')}>Pemohon / Stakeholder</button>
-        <button className={workspaceMode === 'verification' ? 'active' : ''} onClick={() => setWorkspaceMode('verification')}>Verifikasi / Staf</button>
+      <nav className="main-nav">
+        <button className={page === 'ringkasan' ? 'active' : ''} onClick={() => { setPage('ringkasan'); setError('') }}>Ringkasan</button>
+        <button className={page === 'pencatatan' ? 'active' : ''} onClick={() => { setPage('pencatatan'); setError('') }}>Catat asesmen KPM</button>
+        <button className={page === 'pemantauan' ? 'active' : ''} onClick={() => { setPage('pemantauan'); setError('') }}>Pemantauan kasus</button>
+        <a href="https://kemensos.go.id/layanan-publik/ppse" target="_blank" rel="noreferrer">Informasi resmi PPSE ↗</a>
       </nav>
 
-      <aside className="sidebar">
-        <div className="nav-label">Menu Utama</div>
-        <button className="nav-item active"><span>▥</span>{workspaceMode === 'stakeholder' ? 'Pengajuan PPSE' : 'Verifikasi PPSE'}</button>
-        <div className="prototype-note"><strong>PROTOTYPE</strong><span>FE terpisah pengguna/staf</span></div>
-      </aside>
+      <main className="main-content">
+        <div className="prototype-notice"><span>i</span><p><strong>Prototipe internal, bukan aplikasi resmi Kemensos.</strong> Jangan masukkan NIK, data pribadi sensitif, atau dokumen asli. Sistem ini tidak terhubung ke DTSEN/SIKS-NG dan tidak menentukan kelayakan.</p></div>
+        {error && <div className="alert error" role="alert">{error}</div>}
+        {notice && <div className="alert success" role="status">{notice}</div>}
 
-      <main className="main-content role-content">
-        {workspaceMode === 'stakeholder' ? (
-          <section>
-            <div className="breadcrumb">Pengguna / <strong>Pengajuan PPSE</strong></div>
-            <div className="page-heading">
-              <div><h1>Pengisian Data & Unggah Dokumen</h1><p>Isi data sekali, lalu unggah dokumen pada slot yang sesuai</p></div>
-              {submitted && <span className="submitted-badge">Pengajuan dikirim (demo)</span>}
-            </div>
-
-            <div className="stakeholder-grid">
-              <section className="panel stakeholder-form">
-                <div className="panel-heading"><div><h2>Data Permohonan</h2><p>Data yang akan dicocokkan dengan dokumen</p></div></div>
-                <div className="stakeholder-fields">
-                  <div className="field"><label>Nama pemohon</label><input value={formName} onChange={(event) => setFormName(event.target.value)} /></div>
-                  <div className="field"><label>NIK</label><input value={formData.nik} onChange={(event) => setFormData({ ...formData, nik: event.target.value })} /></div>
-                  <div className="field"><label>Nomor KK</label><input value={formData.kk} onChange={(event) => setFormData({ ...formData, kk: event.target.value })} /></div>
-                  <div className="field wide-field"><label>Alamat rumah</label><input value={formData.address} onChange={(event) => setFormData({ ...formData, address: event.target.value })} /></div>
-                  <div className="field wide-field"><label>Alamat usaha</label><input value={formData.businessAddress} onChange={(event) => setFormData({ ...formData, businessAddress: event.target.value })} /></div>
-                  <div className="field wide-field"><label>Nominal permohonan</label><input type="number" value={formData.requestedTotal} onChange={(event) => setFormData({ ...formData, requestedTotal: event.target.value })} /></div>
-                </div>
-              </section>
-
-              <section className="panel document-slots">
-                <div className="panel-heading"><div><h2>Unggah Dokumen</h2><p>Setiap jenis dokumen memiliki slot tersendiri</p></div></div>
-                <div className="slot-list">
-                  {documentSlots.map((slot) => (
-                    <div className="document-slot" key={slot.code}>
-                      <div className="slot-heading">
-                        <strong>{slot.label}</strong>
-                        <span className={slot.required ? 'required' : 'optional'}>{slot.required ? 'Wajib' : 'Opsional'}</span>
-                      </div>
-                      <label className="slot-upload">
-                        <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => updateSlotFiles(slot.code, event.target.files)} />
-                        <span>⇧ Pilih file</span>
-                      </label>
-                      {slot.files.map((file, index) => (
-                        <div className="slot-file" key={`${file.name}-${index}`}><span>{file.name}</span><small>{slot.label}</small></div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
-            <div className="submit-bar">
-              <span>{batchError || 'Pastikan data dan dokumen telah sesuai sebelum dikirim.'}</span>
-              <button onClick={submitStakeholder} disabled={batchProcessing}>{batchProcessing ? 'Menganalisis batch...' : 'Kirim & Analisis Pengajuan'}</button>
-            </div>
+        {page === 'ringkasan' && <>
+          <section className="hero">
+            <div className="hero-copy"><span className="eyebrow">KEMENTERIAN SOSIAL · PPSE</span><h1>Penguatan kemampuan, aset, dan akses untuk kemandirian keluarga.</h1><p>Ruang kerja prototipe untuk mencatat asesmen awal Keluarga Penerima Manfaat pada jalur pengembangan usaha, akses kerja, atau pendekatan kelompok.</p><button className="primary-button" onClick={() => setPage('pencatatan')}>Catat asesmen KPM <span>→</span></button></div>
+            <div className="hero-art" aria-hidden="true"><div className="hero-sun" /><div className="hero-tile tile-a"><span>3A</span><b>Kebutuhan keluarga</b></div><div className="hero-tile tile-b"><span>PPSE</span><b>Usaha · Kerja · Pendampingan</b></div><div className="hero-orbit" /></div>
           </section>
-        ) : (
-          <section>
-            <div className="breadcrumb">Staf / <strong>Verifikasi Permohonan</strong></div>
-            <div className="page-heading">
-              <div><h1>Hasil Verifikasi Batch</h1><p>Ringkasan pemeriksaan data dan semua slot dokumen</p></div>
-              <span className="live-badge">PROTOTYPE</span>
-            </div>
-            <div className="verification-layout">
-              <section className="panel verification-summary">
-                <div className="panel-heading"><div><h2>Ringkasan Permohonan</h2><p>Status: {submitted ? 'Dikirim dari stakeholder (demo)' : 'Belum dikirim'}</p></div></div>
-                <div className="verification-cards">
-                  <div><span>Pemohon</span><strong>{formName || 'Belum diisi'}</strong></div>
-                  <div><span>Dokumen diunggah</span><strong>{uploadedCount}</strong></div>
-                  <div><span>Keaslian resmi</span><strong>{batchResults.length ? 'Tidak dapat diuji dari OCR/citra' : 'Belum dianalisis'}</strong></div>
-                </div>
-                <div className="verification-message">
-                  {batchProcessing ? 'Menganalisis seluruh slot dokumen...' : batchError ? `Sebagian proses gagal: ${batchError}` : batchResults.length ? 'Analisis batch OCR/rule tersedia. Keaslian resmi tetap memerlukan kanal/sumber resmi.' : 'Belum ada hasil batch.'}
-                </div>
-                {batchResults.length > 0 && (
-                  <div className="batch-findings visual-findings">
-                    <h3>Laporan Visual Analisis Dokumen</h3>
-                    {(!formName || !formData.nik || !formData.kk) && (
-                      <div className="finding warning"><strong>Data form belum lengkap</strong><span>Nama, NIK, atau KK masih kosong.</span></div>
-                    )}
-                    {documentSlots.filter((slot) => slot.required && slot.files.length === 0).map((slot) => (
-                      <div className="finding warning" key={slot.code}>
-                        <strong>{slot.label} wajib belum diunggah</strong>
-                        <span>Slot ini tidak memiliki file pada pengajuan; pemeriksaan kelengkapan tidak dapat dianggap lulus.</span>
-                      </div>
-                    ))}
-                    {formData.nik && (!/^\d{16}$/.test(formData.nik)) && (
-                      <div className="finding warning"><strong>Format NIK perlu diperiksa</strong><span>NIK seharusnya 16 digit angka pada prototipe ini.</span></div>
-                    )}
-                    {formData.kk && (!/^\d{16}$/.test(formData.kk)) && (
-                      <div className="finding warning"><strong>Format KK perlu diperiksa</strong><span>Nomor KK seharusnya 16 digit angka pada prototipe ini.</span></div>
-                    )}
-                    {batchResults.map((result) => {
-                      const assessment = documentAssessment(result)
-                      return (
-                        <article className={`document-analysis-card ${assessment.tone}`} key={`${result.slotCode}-${result.fileName}`}>
-                          <div className="document-card-head">
-                            <div>
-                              <span className="document-slot-name">{result.slotLabel}</span>
-                              <strong>{result.fileName}</strong>
-                            </div>
-                            <span className={`assessment-badge ${assessment.tone}`}>{assessment.label}</span>
-                          </div>
-                          <div className="document-metrics">
-                            <div><span>Status OCR</span><strong>{result.ocr_status || 'Tidak diketahui'}</strong></div>
-                            <div><span>Prediksi slot ML</span><strong>{result.predicted_slot || 'Tidak tersedia'}</strong></div>
-                            <div><span>Confidence</span><strong>{result.confidence != null ? `${(result.confidence * 100).toFixed(1)}%` : '-'}</strong></div>
-                            <div><span>Teks terbaca</span><strong>{result.ocr_text_length ?? 0} karakter</strong></div>
-                          </div>
-                          <div className="document-findings">
-                            <strong>Bagian yang perlu diperiksa</strong>
-                            {resultFindings(result).map((finding) => <div key={finding}>• {finding}</div>)}
-                          </div>
-                          {result.ocr_text_excerpt && (
-                            <details>
-                              <summary>Bukti teks OCR</summary>
-                              <pre>{result.ocr_text_excerpt}</pre>
-                            </details>
-                          )}
-                              <div className="authenticity-action">
-                                {(() => {
-                                  const key = `${result.slotCode}-${result.fileName}`
-                                  const check = authenticityChecks[key]
-                                  return (
-                                    <>
-                                      <button type="button" onClick={() => checkDocumentAuthenticity(result)} disabled={authenticityLoading === key}>
-                                        {authenticityLoading === key ? 'Memeriksa kesesuaian...' : 'Cek Kesesuaian Slot'}
-                                      </button>
-                                      {check && (
-                                        <div className="authenticity-result">
-                                          <strong>
-                                            Hasil kesesuaian: {
-                                              check.status === 'sesuai_slot' ? 'Sesuai slot'
-                                              : check.status === 'tidak_sesuai_slot' ? 'Tidak sesuai slot'
-                                              : 'Tidak dapat dipastikan'
-                                            }
-                                          </strong>
-                                          <span>{check.source}</span>
-                                          <small>Diperiksa: {check.checkedAt}</small>
-                                        </div>
-                                      )}
-                                      {!check && (
-                                        <div className="authenticity-result neutral">
-                                          <strong>Belum diperiksa kesesuaian slot</strong>
-                                          <span>Tekan tombol untuk ACC berdasarkan prediksi model, OCR, dan slot upload.</span>
-                                        </div>
-                                      )}
-                                    </>
-                                  )
-                                })()}
-                              </div>
-                        </article>
-                      )
-                    })}
-                    {batchFailures.map((failure, index) => (
-                      <div className="finding warning" key={`${failure.fileName}-${index}`}>
-                        <strong>{failure.slotLabel}: {failure.fileName} — tidak dapat diproses</strong>
-                        <span>HTTP/status: {failure.status}. Kegiatan dihentikan hanya untuk file ini; file lain tetap diperiksa.</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {batchResults.length === 0 && batchFailures.length > 0 && (
-                  <div className="batch-findings">
-                    <h3>Gagal diproses</h3>
-                    {batchFailures.map((failure, index) => (
-                      <div className="finding warning" key={`${failure.fileName}-${index}`}>
-                        <strong>{failure.slotLabel}: {failure.fileName}</strong>
-                        <span>Status {failure.status}. File lain tetap dicoba satu per satu.</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-              <section className="panel verification-slots">
-                <div className="panel-heading"><div><h2>Status per Jenis Dokumen</h2><p>Menunggu pipeline batch setelah submit</p></div></div>
-                {documentSlots.map((slot) => (
-                  <div className="verification-slot" key={slot.code}>
-                    <div><strong>{slot.label}</strong><span>{slot.required ? 'Wajib' : 'Opsional'}</span></div>
-                    <p>{slot.files.length ? `${batchResults.filter((result) => result.slotCode === slot.code).length} berhasil • ${batchFailures.filter((failure) => failure.slotCode === slot.code).length} gagal dari ${slot.files.length} file` : 'Belum ada file'}</p>
-                  </div>
-                ))}
-              </section>
-            </div>
-            <section className="panel staff-decision">
-              <div className="panel-heading"><div><h2>Keputusan Staf</h2><p>Keputusan akhir tetap pada pengguna staf</p></div></div>
-              <div className="staff-actions"><button className="staff-confirm">Konfirmasi Tepat</button><button className="staff-request">Minta Klarifikasi</button></div>
-            </section>
+          <section className="section-block"><div className="section-title"><div><span className="eyebrow">KERANGKA PEMBERDAYAAN</span><h2>Penguatan 3A</h2></div><p>Catatan asesmen membantu pendamping melihat kebutuhan keluarga secara utuh.</p></div><div className="axis-grid">{AXES.map(([title, subtitle, description], index) => <article className="axis-card" key={title}><span className="axis-index">0{index + 1}</span><div><h3>{title}<small>{subtitle}</small></h3><p>{description}</p></div></article>)}</div></section>
+          <section className="summary-grid">
+            <article className="panel program-panel"><div className="panel-title"><div><span className="eyebrow">SASARAN PROGRAM</span><h2>KPM program perlindungan sosial</h2></div><span className="panel-symbol">◎</span></div><p>Informasi PPSE Kemensos menyebut KPM PKH, ATENSI, dan/atau Program Sembako. Catatan ini bukan verifikasi peserta atau penetapan penerima.</p><div className="program-tags"><span>PKH</span><span>ATENSI</span><span>Program Sembako</span></div><a className="text-link" href="https://kemensos.go.id/layanan-publik/ppse" target="_blank" rel="noreferrer">Baca informasi PPSE Kemensos ↗</a></article>
+            <article className="panel counts-panel"><div className="panel-title"><div><span className="eyebrow">DATABASE STAGING</span><h2>Ringkasan pencatatan</h2></div><button className="icon-button" onClick={loadCases} disabled={refreshing} aria-label="Segarkan">{refreshing ? '…' : '↻'}</button></div><div className="count-total"><strong>{apiState === 'connected' ? cases.length : '—'}</strong><span>catatan staging tersimpan</span></div><div className="count-list"><div><span>Baru dicatat</span><b>{counts.baru || 0}</b></div><div><span>Asesmen 3A</span><b>{counts.asesmen_3a || 0}</b></div><div><span>Intervensi berjalan</span><b>{counts.intervensi_berjalan || 0}</b></div></div>{apiState !== 'connected' && <p className="muted-note">Jalankan Laravel staging untuk membaca catatan. Tidak ada metrik contoh.</p>}</article>
           </section>
-        )}
-        <div className="stakeholder-prototype-note">Area stakeholder dan verifikasi staf dipisahkan pada FE. Penyimpanan, autentikasi, OCR batch, dan ML belum terhubung.</div>
+          <section className="workflow"><div><span>01</span><b>Pencatatan</b><p>Rangkum kebutuhan 3A.</p></div><div><span>02</span><b>Verifikasi & asesmen</b><p>Pendamping memeriksa konteks melalui proses yang sesuai.</p></div><div><span>03</span><b>Rekomendasi</b><p>Hasil asesmen manusia mengikuti pedoman program.</p></div><div><span>04</span><b>Pendampingan & pantau</b><p>Catat perkembangan usaha, kerja, dan akses.</p></div></section>
+        </>}
+
+        {page === 'pencatatan' && <section className="form-page">
+          <div className="page-heading"><div><span className="eyebrow">PENCATATAN INTERNAL</span><h1>Asesmen awal KPM PPSE</h1><p>Rangkum arah pemberdayaan. Pemeriksaan identitas dan kriteria dilakukan melalui proses resmi.</p></div><span className="draft-pill">STAGING · BELUM RESMI</span></div>
+          <form onSubmit={submit}>
+            <section className="panel form-panel"><div className="form-panel-heading"><span className="step-number">1</span><div><h2>Informasi dasar</h2><p>Jangan masukkan NIK atau nomor dokumen identitas ke prototipe ini.</p></div></div><div className="form-grid">
+              <label className="field"><span>Nama untuk catatan asesmen</span><input name="applicant_name" value={form.applicant_name} onChange={change} maxLength="120" placeholder="Nama KPM" required /></label>
+              <label className="field"><span>Program terkait</span><select name="program_source" value={form.program_source} onChange={change} required><option value="">Pilih program</option>{PROGRAMS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+              <label className="field"><span>Provinsi</span><input name="province" value={form.province} onChange={change} maxLength="100" placeholder="Nama provinsi" required /></label>
+              <label className="field"><span>Kabupaten / kota</span><input name="regency" value={form.regency} onChange={change} maxLength="100" placeholder="Nama kabupaten atau kota" required /></label>
+              <label className="field"><span>Perkiraan lama kepesertaan (tahun)</span><input name="years_enrolled" type="number" min="0" max="80" value={form.years_enrolled} onChange={change} placeholder="Opsional" /><small>Informasi untuk asesmen, bukan keputusan otomatis.</small></label>
+              <label className="field"><span>Arah pemberdayaan yang dibahas</span><select name="pathway" value={form.pathway} onChange={change}><option value="usaha">Pengembangan usaha</option><option value="akses_kerja">Akses kerja</option><option value="kelompok">Pendekatan kelompok</option></select><small>Jalur akhir mengikuti asesmen dan proses program.</small></label>
+            </div></section>
+            <section className="panel form-panel"><div className="form-panel-heading"><span className="step-number">2</span><div><h2>Kebutuhan penguatan 3A</h2><p>Catat kebutuhan yang ditemukan saat percakapan asesmen.</p></div></div><div className="form-grid three-a-fields">{AXES.map(([title, subtitle, description]) => <label className="field" key={title}><span><b>{title}</b> · {subtitle}</span><textarea name={title.toLowerCase()} value={form[title.toLowerCase()]} onChange={change} maxLength="1000" rows="3" placeholder={description} /></label>)}</div></section>
+            <section className="panel form-panel"><div className="form-panel-heading"><span className="step-number">3</span><div><h2>Gambaran kegiatan ekonomi</h2><p>Isi bila jalur usaha sedang dibahas. Tidak wajib untuk akses kerja.</p></div></div><div className="form-grid">
+              <label className="field"><span>Nama usaha (jika ada)</span><input name="business_name" value={form.business_name} onChange={change} maxLength="120" placeholder="Opsional" /></label>
+              <label className="field"><span>Tahap usaha / kesiapan kerja</span><select name="business_stage" value={form.business_stage} onChange={change}><option value="">Belum dicatat</option><option value="rencana">Masih berupa rencana</option><option value="merintis">Sedang merintis</option><option value="berjalan">Sudah berjalan</option><option value="akses_kerja">Mempersiapkan akses kerja</option></select></label>
+              <label className="field wide-field"><span>Catatan pendamping</span><textarea name="staff_note" value={form.staff_note} onChange={change} maxLength="1500" rows="3" placeholder="Catat konteks singkat tanpa data identitas sensitif." /></label>
+            </div></section>
+            <div className="privacy-callout"><b>Privasi dan batas penggunaan</b><p>Catatan tersimpan di database staging lokal. Tidak dikirim ke DTSEN, SIKS-NG, atau sistem resmi Kemensos. Jangan gunakan data penerima manfaat nyata sebelum autentikasi, pembatasan akses, perlindungan data, dan persetujuan operasional diterapkan.</p></div>
+            <div className="form-actions"><button className="secondary-button" type="button" onClick={() => { setForm(EMPTY); setError(''); setNotice('') }}>Kosongkan</button><button className="primary-button" type="submit" disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan catatan staging'} <span>→</span></button></div>
+          </form>
+        </section>}
+
+        {page === 'pemantauan' && <section className="case-page">
+          <div className="page-heading"><div><span className="eyebrow">RUANG KERJA PENDAMPING</span><h1>Pemantauan catatan PPSE</h1><p>Catatan berasal dari database staging lokal, bukan data resmi penerima manfaat.</p></div><button className="secondary-button" onClick={loadCases} disabled={refreshing}>{refreshing ? 'Memuat…' : '↻ Segarkan'}</button></div>
+          {apiState !== 'connected' ? <div className="empty-state"><span>⌁</span><h2>API staging belum terhubung</h2><p>Jalankan Laravel lokal untuk membaca catatan.</p><code>cd backend/laravel; php artisan serve --port=8001</code></div> : cases.length === 0 ? <div className="empty-state"><span>＋</span><h2>Belum ada catatan asesmen</h2><p>Mulai dari pencatatan KPM. Jangan masukkan identitas sensitif.</p><button className="primary-button" onClick={() => setPage('pencatatan')}>Catat asesmen KPM →</button></div> : <div className="case-list">{cases.map((item) => <article className="case-card" key={item.id}>
+            <div className="case-top"><div><span className="case-code">{item.external_code}</span><h2>{item.applicant_name}</h2><p>{item.regency}, {item.province}</p></div><span className={'status-chip status-' + item.status}>{STATUSES.find(([value]) => value === item.status)?.[1] || item.status}</span></div>
+            <div className="case-meta"><div><span>Program terkait</span><b>{PROGRAMS.find((program) => program.value === item.program_source)?.label || item.program_source}</b></div><div><span>Jalur</span><b>{item.pathway === 'akses_kerja' ? 'Akses kerja' : item.pathway === 'kelompok' ? 'Kelompok' : 'Usaha'}</b></div><div><span>Lama kepesertaan</span><b>{item.years_enrolled == null ? 'Belum dicatat' : item.years_enrolled + ' tahun'}</b></div></div>
+            <div className="case-three-a">{AXES.map(([title, subtitle]) => <div key={title}><span>{title} · {subtitle}</span><p>{item.payload?.three_a?.[title.toLowerCase()] || 'Belum dicatat'}</p></div>)}</div>
+            <label className="status-control"><span>Perbarui status catatan internal</span><select value={item.status} disabled={updating === item.id} onChange={(event) => updateStatus(item, event.target.value)}>{STATUSES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+            <p className="case-disclaimer">Status prototipe bukan penetapan penerima, persetujuan bantuan, atau keputusan kelayakan resmi.</p>
+          </article>)}</div>}
+        </section>}
       </main>
+      <footer className="app-footer"><span>PPSE · Prototipe pencatatan asesmen sosial ekonomi</span><span>Data staging lokal · bukan layanan resmi Kemensos</span></footer>
     </div>
   )
 }
-
-export default App

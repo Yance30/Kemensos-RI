@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-class ApplicationDocument extends Model
+class ApplicationStatusHistory extends Model
 {
     protected $guarded = [];
 
